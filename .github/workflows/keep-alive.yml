@@ -1,0 +1,44 @@
+# Mantiene despierto el backend en Render (plan Free), que se duerme a los 15 min sin trafico.
+# Hace un GET a /health cada 10 minutos. Tambien se puede ejecutar a mano desde la pestana Actions.
+name: Keep-alive backend Render
+
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: keep-alive
+  cancel-in-progress: false
+
+jobs:
+  ping:
+    name: Ping /health
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: GET https://alirescata.onrender.com/health
+        run: |
+          set -uo pipefail
+          url="https://alirescata.onrender.com/health"
+          # Si el servicio esta dormido, Render tarda ~1 min en despertarlo:
+          # damos hasta 90 s por intento y 3 intentos.
+          for intento in 1 2 3; do
+            echo "Intento $intento de 3: GET $url"
+            code=$(curl -sS -o /tmp/health.json -w '%{http_code}' --max-time 90 "$url")
+            curl_status=$?
+            echo "HTTP $code (curl exit $curl_status)"
+            if [ "$curl_status" -eq 0 ] && [ "$code" = "200" ]; then
+              cat /tmp/health.json
+              echo
+              echo "OK: el servicio respondio 200."
+              exit 0
+            fi
+            sleep 20
+          done
+          echo "FALLO: el servicio no respondio 200 tras 3 intentos."
+          [ -f /tmp/health.json ] && cat /tmp/health.json
+          exit 1
